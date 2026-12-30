@@ -1,0 +1,7 @@
+downloads/
+tools/work/
+bin/
+obj/
+__pycache__/
+.ruff_cache/
+*.dat

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <AssemblyName>HollowGuide</AssemblyName>
+    <RootNamespace>HollowGuide</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <DebugType>none</DebugType>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+
+    <!-- build.sh runs this in a container: the game's DLLs are in /refs and the result goes to /out. -->
+    <Refs Condition="'$(Refs)' == ''">/refs</Refs>
+    <OutputPath>/out/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Data/guide.json" LogicalName="HollowGuide.guide.json" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(Refs)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Refs)/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="$(Refs)/UnityEngine.dll" Private="false" />
+    <Reference Include="$(Refs)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Refs)/UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(Refs)/UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="$(Refs)/UnityEngine.Physics2DModule.dll" Private="false" />
+    <Reference Include="$(Refs)/UnityEngine.TextRenderingModule.dll" Private="false" />
+  </ItemGroup>
+</Project>
