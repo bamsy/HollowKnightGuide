@@ -54,7 +54,7 @@ namespace HollowGuide.Sim
             var guide = Program.LoadGuide();
             var grimm = guide.Steps.First(x => x.Id == "nkg");
             var tent = guide.MapOf("Grimm_Main_Tent");
-            tent.SetGoal(grimm.Position[0], grimm.Position[1], true, true);
+            tent.SetGoal(grimm.Position[0], grimm.Position[1], Moves.All);
             Check.That(
                 $"  Nightmare King Grimm is asked for in the back room ({grimm.Position[0]:F0}), "
                     + "and there is a way to him",

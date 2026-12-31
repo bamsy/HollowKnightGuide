@@ -17,6 +17,8 @@ namespace HollowGuide.Sim
             QueensGardensAndDeepnest();
             NoskWalls();
             HiveWall();
+            TollGates();
+            OtherWaysIn();
             OneWayBarriers();
             CrystalPeakLift();
         }
@@ -196,6 +198,47 @@ namespace HollowGuide.Sim
                     IsAt(wall, 136.9) && wall.Text.Contains("big bee") && next() == null
                 );
             }
+        }
+
+        static void TollGates()
+        {
+            var now = LateGame();
+            foreach (
+                var (from, to, machine) in new[]
+                {
+                    ("Fungus1_31[top1]", "Bench-Greenpath_Toll", 22.3),
+                    ("Fungus1_31[bot1]", "Bench-Greenpath_Toll", 10.5),
+                }
+            )
+            {
+                now.Save.SetSceneFlag("Fungus1_31", "Toll Gate Machine", false);
+                Func<Obstacle> next = () => now.Guide.NextObstacle(now.Route(to, from), now.Save);
+                var toll = next();
+                now.Save.SetSceneFlag("Fungus1_31", "Toll Gate Machine");
+                Check.That(
+                    $"the toll bench from {from}: pay at the machine on this side",
+                    IsAt(toll, machine) && toll.Text.Contains("Pay") && next() == null
+                );
+            }
+        }
+
+        /// <summary>Things nobody would take for a way in.</summary>
+        static void OtherWaysIn()
+        {
+            var now = LateGame();
+            Func<string, string, Obstacle> next = (id, from) => now.Guide.NextObstacle(now.Route(id, from), now.Save);
+            string shell = now.Guide.Steps.First(x => x.Scene == "Fungus1_28" && x.Id.Contains("Baldur")).Id;
+            Check.That(
+                "Baldur Shell: open the chest that plugs the shaft",
+                IsAt(next(shell, "Fungus1_28[left1]"), 77.9)
+            );
+
+            var trap = next("Rancid_Egg-Beast's_Den", "Deepnest_Spider_Town[left1]");
+            now.Save["spiderCapture"] = 1;
+            Check.That(
+                "Beast's Den: sit on the bench that is a trap",
+                IsAt(trap, 47) && next("Rancid_Egg-Beast's_Den", "Deepnest_Spider_Town[left1]") == null
+            );
         }
 
         static void OneWayBarriers()

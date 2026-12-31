@@ -28,7 +28,7 @@ namespace HollowGuide
             _navigator = new Navigator(_notice);
             _path = new RoomPath(_navigator);
             _controls = new Controls(_navigator, _path, _notice);
-            _panel = new Panel(_navigator, _notice);
+            _panel = new Panel(_navigator, _path, _notice);
             _arrow = new Arrow(_navigator, _path);
             _mapRoute = new MapRoute(_navigator);
         }

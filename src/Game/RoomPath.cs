@@ -8,7 +8,7 @@ namespace HollowGuide
     class RoomPath
     {
         const float FindEvery = 0.1f;
-        const float LookAtGatesEvery = 1f;
+        const float LookAtOpeningsEvery = 1f;
         const float PauseAfterError = 30f;
         const int TerrainLayer = 1 << 8;
 
@@ -25,6 +25,11 @@ namespace HollowGuide
             _navigator = navigator;
         }
 
+        /// <summary>
+        /// Whether the way leads through something that does not open from the knight's side, because there is no other.
+        /// </summary>
+        public bool IsShutOff { get; private set; }
+
         /// <summary>The turning points, starting at the knight. Null when no way is known.</summary>
         public List<RoomMap.Point> Find()
         {
@@ -33,6 +38,7 @@ namespace HollowGuide
                 return _path;
             _nextFind = now + FindEvery;
             _path = null;
+            IsShutOff = false;
             try
             {
                 _path = Search(now);
@@ -62,15 +68,21 @@ namespace HollowGuide
             if (_scene != _navigator.Scene || now > _nextLook)
             {
                 _scene = _navigator.Scene;
-                _nextLook = now + LookAtGatesEvery;
-                map.UpdateGates(IsBlocked);
+                _nextLook = now + LookAtOpeningsEvery;
+                map.UpdateOpenings(IsBlocked);
             }
             var player = PlayerData.instance;
             var target = _navigator.Target.Value;
-            bool canClimb = player.hasWalljump || player.hasDoubleJump;
-            if (!map.SetGoal(target.x, target.y, canClimb, player.hasAcidArmour))
+            var moves = new Moves
+            {
+                Climb = player.hasWalljump || player.hasDoubleJump,
+                Swim = player.hasAcidArmour,
+                Dive = player.quakeLevel > 0,
+            };
+            if (!map.SetGoal(target.x, target.y, moves))
                 return null;
             var hero = HeroController.instance.transform.position;
+            IsShutOff = map.IsShutOff(hero.x, hero.y);
             return map.PathFrom(hero.x, hero.y);
         }
 

@@ -96,7 +96,7 @@ All limits are constants at the top of the files that use them (`Guide.Choose.cs
 | `how` | exits that need an explanation |
 | `rocks` | geo rocks in each room |
 | `farms` | rooms where geo is quick to earn |
-| `ways` | a small walkable map of each room: width, height, tiles. `add_room_maps.py` explains the tiles. |
+| `ways` | a small walkable map of each room: width, height, tiles, openings. See below. |
 
 A step has these keys. Only the first seven are always there.
 
@@ -117,6 +117,20 @@ A step has these keys. Only the first seven are always there.
 | `held` | condition: somebody keeps something of the player's until it is paid |
 | `alt` | another way to do the step, and the condition for it (`if_`), such as buying a map from Iselda once Cornifer has left |
 
+## The way through a room
+
+`RoomMap` finds the way from the knight to the goal on a grid of tiles. Walls that never move are part of the tiles. Everything that can be shut is an **opening**: a gate, or a wall or floor that breaks. Each one has
+
+- the **passages** between tiles that it shuts,
+- the **side** it opens from: `any`, `left`, `right`, `above`, `below`, `dive` (from above with Desolate Dive), or `elsewhere` (a lever, a fight, the story),
+- a **probe**: a short line that meets this opening and nothing else.
+
+`tools/route/openings.py` works out all three from the game's files. The side comes from the state machine that runs the object, and from where its hit zone is.
+
+In the game, `RoomPath` looks along every probe once per second. While it meets something, the opening is shut, and the way goes through it only from the side it opens from. **A probe has to start outside of the wall**: the game's physics does not report what a line starts inside of. If there is no way without a shut opening, the panel says so.
+
+What the player has to open first, such as a lever or a toll machine, is in `blocks`. `add_gates.py` lists the switches and tolls by hand.
+
 ## How the route is made
 
 `tools/make_route.sh` runs these scripts in `tools/route`:
@@ -128,7 +142,7 @@ A step has these keys. Only the first seven are always there.
 | `check_route.py` | checks that the main steps can be done in their order |
 | `place_items.py` | fits every other item in where it costs the least walking |
 | `write_guide.py` | puts it all together |
-| `add_gates.py`, `add_farms.py`, `add_room_maps.py` | read gates, enemies and walls from the game's rooms |
+| `add_gates.py`, `add_farms.py`, `add_room_maps.py` | read gates, enemies and walls from the game's rooms. `openings.py` helps with what can be opened. |
 
 **To change the order**, move steps in `milestones.py` and run `tools/make_route.sh`. Items fit themselves in around them. Facts that no list has, such as Cornifer's prices or what is optional, are in `special_cases.py`.
 
@@ -137,7 +151,7 @@ A step has these keys. Only the first seven are always there.
 `tools/simulate.sh` runs everything at once and takes about half a minute:
 
 - `checks`: single situations that once went wrong in the game, such as a gate that is still shut.
-- `rooms`: the way through every room, from every entrance.
+- `rooms`: the way through every room, from every entrance, and whether each wall on it opens from that side.
 - `play`: whole playthroughs. Variants are short of geo, wander off, skip steps at random, come late to shops, or do not know which levers were used.
 - `play needed`: leaves out everything that is called optional. The save has to end at 112%, counted the way the game does.
 

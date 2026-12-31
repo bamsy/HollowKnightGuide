@@ -209,7 +209,7 @@ namespace HollowGuide
                 return _lastRoomMap;
             var data = _roomMaps == null ? null : _roomMaps[scene] as JArray;
             _lastRoomMapScene = scene;
-            _lastRoomMap = data == null ? null : new RoomMap((int)data[0], (int)data[1], (string)data[2]);
+            _lastRoomMap = data == null ? null : ReadRoomMap(data);
             return _lastRoomMap;
         }
     }

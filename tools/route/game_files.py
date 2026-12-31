@@ -25,12 +25,16 @@ def scene_numbers():
 
 
 @functools.lru_cache(None)
-def script_id(class_name):
-    """The number by which rooms refer to one of the game's scripts."""
-    for item in UnityPy.load(str(DATA / "globalgamemanagers.assets")).objects:
-        if item.type.name == "MonoScript" and item.read_typetree()["m_ClassName"] == class_name:
-            return item.path_id
-    raise KeyError(class_name)
+def script_ids(class_name):
+    """The numbers by which rooms refer to one of the game's scripts. A few are listed more than once."""
+    numbers = [
+        item.path_id
+        for item in UnityPy.load(str(DATA / "globalgamemanagers.assets")).objects
+        if item.type.name == "MonoScript" and item.read_typetree()["m_ClassName"] == class_name
+    ]
+    if not numbers:
+        raise KeyError(class_name)
+    return numbers
 
 
 class Script:
@@ -47,6 +51,10 @@ class Script:
     def long(self, offset):
         return struct.unpack_from("<q", self.data, offset)[0]
 
+    def machine_name(self):
+        """The name of the state machine, for a PlayMakerFSM."""
+        return self.data[52 : 52 + self.integer(48)].decode()
+
 
 class Room:
     """The objects of a room. They are known by a number, called `owner` here."""
@@ -58,7 +66,7 @@ class Room:
         self.colliders = []
         self.scripts = defaultdict(list)
         self._transforms = {}
-        wanted_scripts = {script_id(x): x for x in scripts}
+        wanted_scripts = {number: name for name in scripts for number in script_ids(name)}
 
         for item in UnityPy.load(str(DATA / f"level{scene_numbers()[name]}")).objects:
             kind = item.type.name

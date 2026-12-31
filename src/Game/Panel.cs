@@ -29,6 +29,7 @@ namespace HollowGuide
         };
 
         readonly Navigator _navigator;
+        readonly RoomPath _path;
         readonly Notice _notice;
         readonly Texture2D _background = Textures.Solid(new Color(0.03f, 0.04f, 0.08f, 0.78f));
         readonly List<Line> _lines = new List<Line>();
@@ -36,9 +37,10 @@ namespace HollowGuide
         GUIStyle _text;
         GUIStyle _small;
 
-        public Panel(Navigator navigator, Notice notice)
+        public Panel(Navigator navigator, RoomPath path, Notice notice)
         {
             _navigator = navigator;
+            _path = path;
             _notice = notice;
         }
 
@@ -99,6 +101,7 @@ namespace HollowGuide
             Add(NeededText(), _small);
             Add(FightText(), _text);
             Add(_navigator.ObstacleText, _text);
+            Add(ShutOffText(), _text);
             if (leg == null || ImportantWords.Any(StepHint().Contains))
                 Add(StepHint(), _small);
             if (leg != null && leg.Rooms <= 1)
@@ -119,6 +122,7 @@ namespace HollowGuide
             Add(NeededText(), _small);
             Add(FightText(), _text);
             Add(_navigator.ObstacleText, _text);
+            Add(ShutOffText(), _text);
             Add(_navigator.ExitText, _text);
             Add(StepHint(), _small);
             Add(_navigator.Preparation, _small);
@@ -160,6 +164,15 @@ namespace HollowGuide
             if (leg == null || leg.Fight == null)
                 return "";
             return "First beat " + leg.Fight + (leg.ExitNode == null ? "." : ", then you can leave.");
+        }
+
+        /// <summary>For gates that the guide has nothing to say about.</summary>
+        string ShutOffText()
+        {
+            bool explained = _navigator.LockedIn || _navigator.ObstacleText.Length > 0 || FightText().Length > 0;
+            return Settings.ShowArrow && Settings.ShowWay && _path.IsShutOff && !explained
+                ? "The way on is shut from this side. Look for a lever here, or go around and come from the other side."
+                : "";
         }
 
         string Footer()

@@ -1,36 +1,30 @@
 """Adds a small walkable map of every room, for the arrow that shows the way through a room.
 
 Each map has one byte per tile, row by row from the bottom, stored as runs of (value, length) in base64. A byte is the
-sum of what is true for the tile:
+sum of what is true for the tile, see below.
+
+Next to the map is a list of what can be shut: where it opens from, a short line that tells whether it is still there,
+and the passages it shuts. A passage is a number: the tile times 2, plus 1 for the way up.
 """
 
 import base64
-import re
 from collections import defaultdict
 from multiprocessing import Pool
 
 import numpy as np
 from common import load_guide, save_guide, scene_of
 from game_files import BOX, EDGE, POLYGON, TERRAIN, Room, scene_numbers
+from openings import COMES_AND_GOES, Openings, find_probe
 from PIL import Image, ImageDraw
 from scipy.ndimage import label
 
 TO_THE_RIGHT = 1  # you can pass to the tile on the right,
 UP = 2  # to the one above,
-RIGHT_ONCE_OPEN = 4  # the same, but only once a gate, wall or floor there is open,
-UP_ONCE_OPEN = 8
-SPIKES = 16
-ACID = 32
+SPIKES = 4
+ACID = 8
 
 PIXELS = 4  # per tile
 SEARCH = 14  # pixels around a point
-
-CAN_OPEN = re.compile(
-    r"gate|door|one way|break|blocker|collaps|switch|lever|quake|secret|barrier|shut|plank|slide|infected|pillar|grub"
-    r"|full_wall|sliding_wall|defender_wall|blizzard_wall|_closed|manhole|egg collider|main_tank|unbroken|backroom mask",
-    re.I,
-)
-COMES_AND_GOES = re.compile(r"elev|lift|stomper", re.I)  # never in the way for good
 
 # What DamageHero calls the kinds of damage
 FROM_SPIKES, FROM_ACID = 2, 3
@@ -61,25 +55,27 @@ def points_by_room(guide):
 
 
 def read_lines(scene):
-    """The lines of a room: walls, what can open, spikes, acid."""
-    room = Room(scene, colliders=(EDGE, POLYGON, BOX), scripts=("DamageHero",))
+    """What is in a room: walls, things that can open as (kind, where from, lines), spikes, acid. The rest are lines."""
+    room = Room(scene, colliders=(EDGE, POLYGON, BOX), scripts=("DamageHero", "PlayMakerFSM"))
+    openings = Openings(room)
     damage = {script.owner: script.integer(36) for script in room.scripts["DamageHero"]}
-    walls, openings, spikes, acid = [], [], [], []
+    walls, can_open, spikes, acid = [], [], [], []
     for kind, collider in room.colliders:
         owner = collider["m_GameObject"]["m_PathID"]
         if owner not in room.objects or not collider.get("m_Enabled", 1) or not room.is_active(owner):
             continue
+        lines = room.outlines(kind, collider)
         if damage.get(owner, 0) >= FROM_SPIKES:
-            lines = acid if damage[owner] == FROM_ACID else spikes
+            (acid if damage[owner] == FROM_ACID else spikes).extend(lines)
         elif room.objects[owner]["m_Layer"] != TERRAIN or collider.get("m_IsTrigger"):
             continue
+        elif any(COMES_AND_GOES.search(name) for name in room.names(owner)):
+            continue
+        elif openings.can_open(owner):
+            can_open.append((kind, openings.opens_from(owner, lines), lines))
         else:
-            names = room.names(owner)
-            if any(COMES_AND_GOES.search(name) for name in names):
-                continue
-            lines = openings if any(CAN_OPEN.search(name) for name in names) else walls
-        lines += room.outlines(kind, collider)
-    return walls, openings, spikes, acid
+            walls += [(kind, line) for line in lines]
+    return walls, can_open, spikes, acid
 
 
 class Grid:
@@ -166,20 +162,29 @@ def keep_biggest_part(tile):
 
 def make_map(job):
     scene, (width, height), points = job
-    walls, openings, spikes, acid = read_lines(scene)
+    walls, can_open, spikes, acid = read_lines(scene)
     if not walls:
         return scene, None
     grid = Grid(width, height)
-    opened = grid.reachable(~grid.draw(walls), points)
-    shut = opened & ~grid.draw(openings)
-    when_open, when_shut = grid.passages(opened), grid.passages(shut)
-    ever, once_open = when_open | when_shut, when_open & ~when_shut
-    tiles = ever[:, :, 0] * TO_THE_RIGHT + ever[:, :, 1] * UP
-    tiles += once_open[:, :, 0] * RIGHT_ONCE_OPEN + once_open[:, :, 1] * UP_ONCE_OPEN
+    free = grid.reachable(~grid.draw([line for _, line in walls]), points)
+    passages = grid.passages(free)
+    tiles = passages[:, :, 0] * TO_THE_RIGHT + passages[:, :, 1] * UP
     for lines, bit in ((spikes, SPIKES), (acid, ACID)):
         if lines:
             tiles = tiles | grid.tiles_with(lines) * bit
-    return scene, [width, height, pack(tiles.astype("uint8"))]
+    openings = [x for x in (describe(grid, free, passages, walls, can_open, i) for i in range(len(can_open))) if x]
+    return scene, [width, height, pack(tiles.astype("uint8")), openings]
+
+
+def describe(grid, free, passages, walls, can_open, index):
+    """The entry for something that can be shut, or None when it is not in the way of anything."""
+    kind, opens_from, lines = can_open[index]
+    shuts = np.flatnonzero(passages & ~grid.passages(free & ~grid.draw(lines)))
+    if not len(shuts):
+        return None
+    others = [(x[0], line) for i, x in enumerate(can_open) if i != index for line in x[2]]
+    probe = find_probe(kind, lines, walls + others) or find_probe(kind, lines, walls)
+    return [opens_from, probe, [int(x) for x in shuts]]
 
 
 def pack(tiles):

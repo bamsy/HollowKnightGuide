@@ -29,22 +29,26 @@ namespace HollowGuide
             }
         }
 
-        // What each tile's byte says. "Right" and "Up" are about passing to the next tile in that direction, and the
-        // "IfOpened" bits mark passages that something can shut.
+        // What each tile's byte says. The first two are about passing to the next tile: to the right, and up.
         const int Right = 1;
-        const int RightIfOpened = 4;
-        const int Spikes = 16;
-        const int Acid = 32;
+        const int Spikes = 4;
+        const int Acid = 8;
 
         enum Passage
         {
             Blocked,
             Free,
+
+            /// <summary>Shut, but the player can open it from this side.</summary>
             Shut,
+
+            /// <summary>Shut, and it does not open from this side.</summary>
+            WrongSide,
         }
 
         // Extra cost of a step, in tiles.
         const float ThroughShut = 150f;
+        const float ThroughWrongSide = 100000f; // more than any way round, so only when there is none
         const float ThroughHazard = 8f;
         const float ClimbWithoutClaw = 3f;
         const float AlongWall = 0.15f;
@@ -55,22 +59,25 @@ namespace HollowGuide
         public readonly int Height;
         readonly byte[] _tiles; // row by row from the bottom
 
-        // Passages that something can shut, numbered tile * 2, plus 1 for the one upwards.
-        readonly List<int> _gates = new List<int>();
-        readonly Dictionary<int, int> _gateIndex = new Dictionary<int, int>();
-        readonly bool[] _shut;
+        /// <summary>The gates, and the walls and floors that break.</summary>
+        public readonly List<Opening> Openings;
+
+        /// <summary>
+        /// What can shut each passage. Passages are numbered tile * 2, plus 1 for the one upwards.
+        /// </summary>
+        readonly Dictionary<int, List<Opening>> _openingsAt = new Dictionary<int, List<Opening>>();
 
         // The way to the current goal: how far each tile is from it.
         float[] _distance;
         int _goal = -1;
         Point _spot;
-        bool _canClimb = true;
-        bool _canSwim = true;
+        Moves _moves = Moves.All;
 
         /// <param name="width">Tiles from left to right.</param>
         /// <param name="height">Tiles from bottom to top.</param>
         /// <param name="runs">The tiles as base64: pairs of a value and how many tiles in a row have it.</param>
-        public RoomMap(int width, int height, string runs)
+        /// <param name="openings">What can be shut in this room.</param>
+        public RoomMap(int width, int height, string runs, List<Opening> openings)
         {
             Width = width;
             Height = height;
@@ -81,31 +88,28 @@ namespace HollowGuide
             for (int k = 0; k < bytes[i + 1]; k++)
                 _tiles[next++] = bytes[i];
 
-            for (int tile = 0; tile < _tiles.Length; tile++)
-            for (int up = 0; up < 2; up++)
-                if ((_tiles[tile] & (RightIfOpened << up)) != 0)
-                {
-                    _gateIndex[tile * 2 + up] = _gates.Count;
-                    _gates.Add(tile * 2 + up);
-                }
-            _shut = new bool[_gates.Count];
-            for (int i = 0; i < _shut.Length; i++)
-                _shut[i] = true;
+            Openings = openings;
+            foreach (var opening in openings)
+            foreach (int passage in opening.Passages)
+            {
+                List<Opening> there;
+                if (!_openingsAt.TryGetValue(passage, out there))
+                    there = _openingsAt[passage] = new List<Opening>();
+                there.Add(opening);
+            }
         }
 
         /// <summary>Looks which gates and breakable walls are still in the way. True when something changed.</summary>
-        /// <param name="blocked">Whether something solid is between two points (x1, y1, x2, y2).</param>
-        public bool UpdateGates(Func<float, float, float, float, bool> blocked)
+        /// <param name="isBlocked">Whether something solid is on the line between two points (x1, y1, x2, y2).</param>
+        public bool UpdateOpenings(Func<float, float, float, float, bool> isBlocked)
         {
             bool changed = false;
-            for (int i = 0; i < _gates.Count; i++)
+            foreach (var opening in Openings)
             {
-                int tile = _gates[i] / 2,
-                    up = _gates[i] % 2;
-                var from = Center(tile);
-                bool shut = blocked(from.X, from.Y, from.X + 1 - up, from.Y + up);
-                changed |= shut != _shut[i];
-                _shut[i] = shut;
+                var probe = opening.Probe;
+                bool shut = isBlocked(probe[0], probe[1], probe[2], probe[3]);
+                changed |= shut != opening.IsShut;
+                opening.IsShut = shut;
             }
             if (changed)
                 _goal = -1; // work the way out again
@@ -115,14 +119,13 @@ namespace HollowGuide
         /// <summary>
         /// Works out the way to a spot from everywhere in the room. False when the spot is not in the open part of it.
         /// </summary>
-        public bool SetGoal(float x, float y, bool canClimb, bool canSwim)
+        public bool SetGoal(float x, float y, Moves moves)
         {
-            bool same = _spot.X == x && _spot.Y == y && _canClimb == canClimb && _canSwim == canSwim;
+            bool same = _spot.X == x && _spot.Y == y && _moves.Equals(moves);
             if (_goal >= 0 && same)
                 return true;
             _spot = new Point(x, y);
-            _canClimb = canClimb;
-            _canSwim = canSwim;
+            _moves = moves;
             _goal = NearestTile(x, y, 6, tile => IsOpen(tile % Width, tile / Width));
             if (_goal < 0)
                 return false;
@@ -139,11 +142,11 @@ namespace HollowGuide
                 int tile = nearest.Value;
                 if (nearest.Key > _distance[tile])
                     continue;
-                foreach (var step in StepsFrom(tile))
+                // The search runs backwards: the player walks from the neighbour to this tile.
+                foreach (var step in StepsAt(tile, true))
                 {
-                    // The search runs backwards: the player walks from the neighbour to this tile.
                     float cost = step.Length + Hazard(tile);
-                    if (step.Dy < 0 && !_canClimb)
+                    if (step.Dy < 0 && !_moves.Climb)
                         cost += ClimbWithoutClaw;
                     if (IsTight(step.To % Width, step.To / Width))
                         cost += AlongWall;
@@ -164,7 +167,7 @@ namespace HollowGuide
         {
             if (_goal < 0 || _distance == null)
                 return null;
-            int tile = NearestTile(x, y, 3, t => _distance[t] < Unknown / 10);
+            int tile = StartTile(x, y);
             if (tile < 0)
                 return null;
             var tiles = new List<int> { tile };
@@ -176,6 +179,20 @@ namespace HollowGuide
                 tiles.Add(tile);
             }
             return KeepTurns(tiles, new Point(x, y));
+        }
+
+        /// <summary>
+        /// Whether every way from here to the goal leads through something that cannot be opened from this side.
+        /// </summary>
+        public bool IsShutOff(float x, float y)
+        {
+            int tile = _goal < 0 ? -1 : StartTile(x, y);
+            return tile >= 0 && _distance[tile] >= ThroughWrongSide;
+        }
+
+        int StartTile(float x, float y)
+        {
+            return NearestTile(x, y, 3, tile => _distance[tile] < Unknown / 10);
         }
 
         public static float Length(List<Point> path)
@@ -191,10 +208,10 @@ namespace HollowGuide
         {
             int best = -1;
             float least = Unknown;
-            foreach (var step in StepsFrom(tile))
+            foreach (var step in StepsAt(tile, false))
             {
                 float cost = _distance[step.To] + step.Length + Hazard(step.To);
-                if (step.Dy > 0 && !_canClimb)
+                if (step.Dy > 0 && !_moves.Climb)
                     cost += ClimbWithoutClaw;
                 if (_distance[step.To] < _distance[tile] && cost < least)
                 {
@@ -277,7 +294,8 @@ namespace HollowGuide
             public float Length;
         }
 
-        IEnumerable<TileStep> StepsFrom(int tile)
+        /// <summary>The steps from a tile to its neighbours, or the other way round when arriving.</summary>
+        IEnumerable<TileStep> StepsAt(int tile, bool arriving)
         {
             int x = tile % Width,
                 y = tile / Width;
@@ -286,12 +304,14 @@ namespace HollowGuide
             {
                 if (dx == 0 && dy == 0)
                     continue;
-                var passage = PassageTo(x, y, dx, dy);
+                var passage = arriving ? PassageTo(x + dx, y + dy, -dx, -dy) : PassageTo(x, y, dx, dy);
                 if (passage == Passage.Blocked)
                     continue;
                 float length = dx != 0 && dy != 0 ? Diagonal : 1f;
                 if (passage == Passage.Shut)
                     length += ThroughShut;
+                else if (passage == Passage.WrongSide)
+                    length += ThroughWrongSide;
                 yield return new TileStep
                 {
                     To = (y + dy) * Width + x + dx,
@@ -318,15 +338,22 @@ namespace HollowGuide
         {
             int toX = x + dx,
                 toY = y + dy;
-            if (toX < 0 || toY < 0 || toX >= Width || toY >= Height)
+            if (Math.Min(x, toX) < 0 || Math.Min(y, toY) < 0 || Math.Max(x, toX) >= Width || Math.Max(y, toY) >= Height)
                 return Passage.Blocked;
             int up = dy != 0 ? 1 : 0;
             int tile = Math.Min(y, toY) * Width + Math.Min(x, toX); // the lower left one of the two knows
             if ((_tiles[tile] & (Right << up)) == 0)
                 return Passage.Blocked;
-            int gate;
-            bool shut = _gateIndex.TryGetValue(tile * 2 + up, out gate) && _shut[gate];
-            return shut ? Passage.Shut : Passage.Free;
+            List<Opening> openings;
+            if (!_openingsAt.TryGetValue(tile * 2 + up, out openings))
+                return Passage.Free;
+            var passage = Passage.Free;
+            foreach (var opening in openings)
+                if (opening.IsShut && !_moves.CanOpen(opening, dx, dy))
+                    return Passage.WrongSide;
+                else if (opening.IsShut)
+                    passage = Passage.Shut;
+            return passage;
         }
 
         /// <summary>Whether any side of this tile leads anywhere.</summary>
@@ -348,7 +375,7 @@ namespace HollowGuide
 
         float Hazard(int tile)
         {
-            bool hurts = (_tiles[tile] & Spikes) != 0 || ((_tiles[tile] & Acid) != 0 && !_canSwim);
+            bool hurts = (_tiles[tile] & Spikes) != 0 || ((_tiles[tile] & Acid) != 0 && !_moves.Swim);
             return hurts ? ThroughHazard : 0f;
         }
 

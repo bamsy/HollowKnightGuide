@@ -200,6 +200,18 @@ namespace HollowGuide
             };
         }
 
+        static RoomMap ReadRoomMap(JArray data)
+        {
+            var openings = data[3]
+                .Select(x => new Opening
+                {
+                    From = (OpensFrom)Enum.Parse(typeof(OpensFrom), (string)x[0], true),
+                    Probe = x[1].ToObject<float[]>(),
+                    Passages = x[2].ToObject<int[]>(),
+                });
+            return new RoomMap((int)data[0], (int)data[1], (string)data[2], openings.ToList());
+        }
+
         static float[] ReadPosition(JToken data)
         {
             return data is JArray ? data.ToObject<float[]>() : null;

@@ -11,7 +11,7 @@ It covers the main quest, side quests, charms, grubs, mask shards, vessel fragme
 ## What you get
 
 - **An arrow next to the knight.** Gold points at the exit to take. Green means the thing you want is in this room.
-- **Stuck in a room?** Switch the arrow to path mode and dots lead you through the room, around the walls, with the arrow on the next turn.
+- **Stuck in a room?** Switch the arrow to path mode and dots lead you through the room, around walls and around gates that only open from the other side, with the arrow on the next turn.
 - **A small panel** with your current objective. It also warns you about missable things, permanent choices and fights you have to win before you can leave.
 - **Needed or not?** Steps that do nothing for 112% say so, so you can skip them with a clear conscience. The five dream versions of bosses count only for their Essence, and the panel shows how much you still need.
 - **Numbers on the map.** Your next 10 stops in order, joined by trails.

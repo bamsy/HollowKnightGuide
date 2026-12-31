@@ -10,8 +10,9 @@ from collections import defaultdict
 from multiprocessing import Pool
 
 import numpy as np
-from common import load_guide, save_guide, scene_of
+from common import SceneObjects, load_guide, save_guide, scene_of
 from game_files import BOX, EDGE, POLYGON, TERRAIN, Room, scene_numbers
+from openings import ABOVE, BELOW, CAN_OPEN, COMES_AND_GOES, middle, side_of
 from PIL import Image, ImageDraw
 from scipy.ndimage import label
 
@@ -38,6 +39,7 @@ SWITCHES = {
         "Mines Lever (2)": ["Metal Gate v2 (1)"],
     },
     "Mines_37": {"Mines Lever (3)": ["Ruins Gate Iron (1)"], "Mines Lever New": ["Ruins Gate Iron (2)"]},
+    "RestingGrounds_06": {"Gate Switch": ["Resting Grounds Slide Floor"]},
     "Room_Town_Stag_Station": {"Gate Switch": ["Station Door"]},
     "Ruins1_05": {"Ruins Lever": ["Ruins Gate 4"]},
     "Ruins1_05b": {"Ruins Lever 1": ["Ruins Gate 1"]},
@@ -55,6 +57,8 @@ SWITCHES = {
     "Ruins2_01": {"Ruins Lever (1)": ["Ruins Gate 2"], "Ruins Lever": ["Ruins Gate 1"]},
     "Ruins2_11_b": {"Ruins Lever": ["Ruins Gate", "Ruins Gate (1)"]},
     "Waterways_09": {"Ruins Lever": ["Waterways Gate"]},
+    "White_Palace_03_hub": {"WP Lever": ["WP Switch Gate"]},
+    "White_Palace_12": {"WP Lever": ["WP Switch Gate", "WP Switch Gate (1)"]},
 }
 
 # The game remembers most switches and walls by room and object. These it remembers by a field of the save instead...
@@ -84,18 +88,38 @@ SPECIAL_TEXTS = {
     ("Deepnest_31", "Breakable Wall"): "The wall on the left side of this shaft breaks: hit it with your nail. The long"
     " tunnel behind it is the way round.",
     ("Deepnest_31", "Breakable Wall (1)"): "This wall breaks too: hit it with your nail and go on.",
+    (
+        "Fungus1_28",
+        "Chest",
+    ): "Open this chest: the ground under it gives way, and you drop down to where you want to go.",
     # This one only gives way to an enemy: it looks for the tag the big bees carry while they charge.
     ("Hive_04", "Hive Break Wall"): "Your nail cannot break this wall. Stand by it, let the big bee charge at you and"
     " jump away: the bee smashes the wall.",
 }
 
-BREAKABLE = re.compile(
-    r"^(Break Floor|Breakable Wall|One Way Wall|Break Wall|Hive Break Wall)( Waterways| grimm| Ruin Lift| \d)?( \(\d\))?$"
-)
 # Everything else that can open counts as open here.
-CAN_OPEN = re.compile(
-    r"gate|door|one way|break|blocker|collaps|switch|lever|quake|secret|barrier|shut|plank|slide|infected|pillar", re.I
+BREAKABLE = re.compile(
+    r"^(Break Floor|Breakable Wall|One Way Wall|Break Wall|Hive Break Wall|Chest)"
+    r"( Waterways| grimm| Ruin Lift| \d)?( \(\d\))?$"
 )
+
+# Two gates with a machine on either side. Paying at one of them opens both. Room -> machine -> the entrances it is for.
+TOLLS = {
+    "Fungus1_31": {"Toll Gate Machine": ["right1", "top1"], "Toll Gate Machine (1)": ["bot1"]},
+    "Mines_33": {"Toll Gate Machine": ["left1"], "Toll Gate Machine (1)": ["right1"]},
+}
+TOLL_TEXT = "A toll gate shuts the way. Pay at this machine to open it."
+
+TRAP_ROOM, TRAP_ENTRANCE = "Deepnest_Spider_Town", "Deepnest_Spider_Town[left1]"
+TRAP = dict(
+    text="Sit down on this bench. It is a trap, but being caught is the only way in. (The floor of the cell you wake up"
+    " in gives way.)",
+    pos=[47.0, 58.5],
+    done=["pd", "spiderCapture", 1],
+)
+
+# Entrances behind something that has to be open already for the player to come from there
+COMES_FROM_BEHIND = {"RestingGrounds_06[top1]"}
 
 # What has to be opened is a pair of its kind and its name.
 SWITCH, WALL = "s", "w"
@@ -140,13 +164,14 @@ class ShutRoom:
             item = room.objects[owner]
             if collider.get("m_IsTrigger"):
                 # One-way walls and floors only take hits in a zone on one side of them.
-                if kind == BOX and BREAKABLE.match(item["m_Name"]):
-                    offset = collider["m_Offset"]
-                    self.hit_zones[WALL, item["m_Name"]] = room.to_world(owner, offset["x"], offset["y"])
+                if kind in (BOX, POLYGON) and BREAKABLE.match(item["m_Name"]):
+                    self.hit_zones[WALL, item["m_Name"]] = middle(room.outlines(kind, collider))
                 continue
             if item["m_Layer"] != TERRAIN or not collider.get("m_Enabled", 1):
                 continue
             names, outlines = room.names(owner), room.outlines(kind, collider)
+            if any(COMES_AND_GOES.search(x) for x in names):
+                continue
             gates = [(SWITCH, switch_of[x]) for x in names if x in switch_of]
             walls = [(WALL, x) for x in names if BREAKABLE.match(x)]
             if gates or walls:
@@ -204,24 +229,23 @@ class ShutRoom:
         return opened
 
     def ways_between(self, start, end):
-        """The smallest sets of things that connect two places once open: (in reach from the start, not in reach)."""
-        possible, out_of_reach = [], []
+        """The smallest sets of things to open on the way between two places, each in an order that works."""
+        ways = []
         for count in (1, 2, 3):
             for needed in itertools.combinations(sorted(self.lines), count):
-                if any(set(smaller) <= set(needed) for smaller in possible + out_of_reach):
+                if any(set(smaller) <= set(needed) for smaller in ways):
                     continue
                 sides = self.sides(set(self.lines) - set(needed))
-                if sides[start] != sides[end]:
-                    continue
-                order = self.order_from(start, needed)
+                order = self.order_from(start, needed) if sides[start] == sides[end] else None
                 if order:
-                    possible.append(order)
-                else:
-                    out_of_reach.append(list(needed))
-        return possible, out_of_reach
+                    ways.append(order)
+        return ways
 
     def all_ways(self):
-        """{(start, end): ways} for all places that are cut off from each other now but not for good."""
+        """
+        {(start, end): ways} for all places that are cut off from each other now but not for good. Without any ways, it
+        only opens from the other side.
+        """
         shut, opened = self.sides(self.lines), self.sides(())
         return {
             (start, end): self.ways_between(start, end)
@@ -251,11 +275,7 @@ class ShutRoom:
         """The side it can be hit from tells a wall from a floor and a ceiling."""
         if key not in self.hit_zones:
             return FLOOR_TEXT if "Floor" in key[1] else WALL_TEXT
-        across = self.hit_zones[key][0] - self.centres[key][0]
-        up = self.hit_zones[key][1] - self.centres[key][1]
-        if abs(across) > abs(up):
-            return WALL_TEXT
-        return FLOOR_TEXT if up > 0 else CEILING_TEXT
+        return {ABOVE: FLOOR_TEXT, BELOW: CEILING_TEXT}.get(side_of(self.hit_zones[key], self.centres[key]), WALL_TEXT)
 
 
 def read(job):
@@ -325,9 +345,9 @@ def first_nodes(guide):
 
 
 def obstacles_of(scene, ways, described, locks, node_of):
-    """The entry for a room in guide.json, or None. Things that only open from the far side are left out."""
+    """The entry for a room in guide.json, or None."""
     items, numbers, result = [], {}, {}
-    for (start, end), (possible, _) in ways.items():
+    for (start, end), possible in ways.items():
         node = node_of.get(start) if start[0] == "#" else start
         barriers = locks.within(scene, node).get(end) if node else None
         if barriers is None:
@@ -335,6 +355,8 @@ def obstacles_of(scene, ways, described, locks, node_of):
         if any(re.search("Plank|Wall", x) for x in barriers):  # breaks from the other side: the guide waits for it
             possible = [way for way in possible if not any(kind == WALL for kind, _ in way)]
         if not possible:
+            if not barriers and start not in COMES_FROM_BEHIND:
+                print(f"  {start} -> {end}: this only opens from the other side, and the guide does not know")
             continue
         for key in itertools.chain(*possible):
             if key not in numbers:
@@ -345,18 +367,42 @@ def obstacles_of(scene, ways, described, locks, node_of):
     return dict(items=items, ways=result) if result else None
 
 
+def everything_from(entrance, places):
+    """The ways of a room where one thing is in the way from this entrance to all places."""
+    return {entrance: {place: [[0]] for place in places if place != entrance}}
+
+
+def tolls_of(scene, places, objects):
+    """The entry for a room of TOLLS. The two gates are between the entrances of one machine and all others."""
+    machines = TOLLS[scene]
+    paid = ["any", [["sd", scene, machine] for machine in machines]]
+    items, ways = [], {}
+    for number, (machine, entrances) in enumerate(machines.items()):
+        items.append(dict(text=TOLL_TEXT, pos=objects.position(scene, machine), done=paid))
+        same_side = {f"{scene}[{x}]" for x in entrances}
+        for entrance in same_side:
+            ways[entrance] = {place: [[number]] for place in places if place not in same_side}
+    return dict(items=items, ways=ways)
+
+
 def main():
     guide = load_guide()
     locks, node_of = Locks(guide), first_nodes(guide)
+    rooms_with_places = places_by_room(guide)
     jobs = [
         (scene, places, guide["tile"].get(scene))
-        for scene, places in sorted(places_by_room(guide).items())
+        for scene, places in sorted(rooms_with_places.items())
         if scene in scene_numbers()
     ]
     with Pool() as pool:
         rooms = [x for x in pool.map(read, jobs, chunksize=2) if x]
     found = {scene: obstacles_of(scene, ways, described, locks, node_of) for scene, ways, described in rooms}
     guide["blocks"] = {scene: x for scene, x in found.items() if x}
+    by_hand = {scene: tolls_of(scene, rooms_with_places[scene], SceneObjects()) for scene in TOLLS}
+    by_hand[TRAP_ROOM] = dict(items=[TRAP], ways=everything_from(TRAP_ENTRANCE, rooms_with_places[TRAP_ROOM]))
+    for scene, entry in by_hand.items():
+        assert scene not in guide["blocks"], scene
+        guide["blocks"][scene] = entry
     save_guide(guide)
     items = [item for x in guide["blocks"].values() for item in x["items"]]
     plain = sum(item["text"] in (WALL_TEXT, FLOOR_TEXT, CEILING_TEXT) for item in items)
