@@ -70,6 +70,7 @@ namespace HollowGuide.Sim
             FromTheRightSide(new Moves { Climb = true, Swim = true });
             FromEveryBench();
             JonisCave();
+            PathOfPain();
             KingsPass();
             Gates();
         }
@@ -261,6 +262,22 @@ namespace HollowGuide.Sim
             map.UpdateOpenings((x1, y1, x2, y2) => false);
             bool broken = !goesRound() && RoomMap.Length(fromBelow()) < 60;
             Check.That("Joni's Blessing: all around the cave, or straight up once the floor is broken", shut && broken);
+        }
+
+        /// <summary>
+        /// The lever for the gate in the second room of the Path of Pain is at the top. The shaft next to it is only a way
+        /// down, so the way up is through everything on the left.
+        /// </summary>
+        static void PathOfPain()
+        {
+            var map = Program.LoadGuide().MapOf("White_Palace_17");
+            map.SetGoal(82.1f, 104.2f, Moves.All);
+            var up = map.PathFrom(80, 5);
+            Check.That(
+                "the Path of Pain: up on the left to the lever"
+                    + $" ({(up == null ? "no way" : string.Join(" > ", up.Select(p => $"{p.X:0},{p.Y:0}")))})",
+                !map.IsShutOff(80, 5) && up.Any(p => p.X < 40) && !up.Any(p => p.X > 70 && p.Y > 45 && p.Y < 90)
+            );
         }
 
         /// <summary>King's Pass has the most winding way of all.</summary>

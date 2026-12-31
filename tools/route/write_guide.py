@@ -34,6 +34,10 @@ from world import World, item_of
 GEAR = re.compile(r"^(Mask_Shard|Vessel_Fragment|Charm_Notch|Pale_Ore)")
 
 
+# The room each object is really in, for those that are saved under another
+SAVED_HERE = {(saved, name): scene for (scene, name), saved in conditions.SAVED_UNDER.items()}
+
+
 def progress_gate(target):
     """What the gate of a way in SHUT_BY_PROGRESS is called."""
     return f"RMC-Progress_Gate_{target}"
@@ -325,12 +329,27 @@ class GuideWriter:
         )
 
 
+def is_in_game(objects, saved_under, name):
+    """Whether a room has this object. Some ids are its whole path, and some bosses are in a scene of their own."""
+    if name.startswith(("Shiny Item", "Super Dash Get")):
+        return True  # eggs and a few items only appear while the game runs
+    scene = SAVED_HERE.get((saved_under, name), saved_under)
+    return any(objects.named(room, name.rsplit("/", 1)[-1]) for room in (scene, scene + "_boss"))
+
+
 def check(guide, objects):
     """Everything the guide asks the save for has to exist, and every step needs a room."""
     asked = [step.get(key) for step in guide["steps"] for key in ("done", "when")]
     asked += [*guide["known"].values(), *guide["rmc"].values(), *(foe["done"] for foe in guide["foes"].values())]
     unknown = {name for condition in asked for name in conditions.fields_in(condition)} - player_data_fields()
     assert not unknown, f"The save has no {unknown}"
+    missing = {
+        (scene, name)
+        for condition in asked
+        for scene, name in conditions.objects_in(condition)
+        if not is_in_game(objects, scene, name)
+    }
+    assert not missing, f"There is no {missing}"
     lost = [step["id"] for step in guide["steps"] if step["scene"] not in objects]
     assert not lost, f"These steps are in no room: {lost}"
 

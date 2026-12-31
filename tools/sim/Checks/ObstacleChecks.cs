@@ -20,6 +20,7 @@ namespace HollowGuide.Sim
             TollGates();
             OtherWaysIn();
             WhitePalace();
+            PathOfPain();
             OneWayBarriers();
             CrystalPeakLift();
         }
@@ -287,6 +288,23 @@ namespace HollowGuide.Sim
             Check.That(
                 "the way out is a warp the arrow can point at: " + wayOut,
                 now.Guide.TravelSpots.TryGetValue(wayOut, out var spots) && spots.ContainsKey(Atrium)
+            );
+        }
+
+        static void PathOfPain()
+        {
+            const string Entrance = "White_Palace_17[bot1]";
+            var now = LateGame();
+            now.Save.Set(3, "dreamNailUpgraded", "hasDreamNail");
+            var shut = now.Route("path_of_pain", Entrance);
+            var lever = now.Guide.NextObstacle(shut, now.Save);
+            now.Save.SetSceneFlag("White_Palace_17", "WP Lever");
+            var opened = now.Route("path_of_pain", Entrance);
+            Check.That(
+                "in the Path of Pain first to the lever, then through its gate",
+                IsAt(lever, 82.1)
+                    && opened?.ExitNode == "White_Palace_17[right1]"
+                    && now.Guide.NextObstacle(opened, now.Save) == null
             );
         }
 

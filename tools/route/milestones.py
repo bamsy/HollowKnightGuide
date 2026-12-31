@@ -898,8 +898,9 @@ step(
     "Path of Pain",
     "loc:Journal_Entry-Seal_of_Binding",
     "loc:Journal_Entry-Seal_of_Binding",
-    "Break the wall in the White Palace room with the buzzsaws and spike lift. Very hard: use the skip key to"
-    " leave it for later.",
+    "Break the wall in the White Palace room with the buzzsaws and spike lift. In the second room a lever at the top"
+    " right opens the gate. In the last room, beat the two Kingsmoulds to open the gate. Very hard: use the skip key"
+    " to leave it for later.",
     gives=["WP:Completed_Path_of_Pain"],
 )
 step(

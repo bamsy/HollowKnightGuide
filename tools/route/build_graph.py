@@ -36,6 +36,8 @@ SHUT_BEHIND_ENTRANCE = {
     "Room_Town_Stag_Station[left1]": "RMC-Switch_Dirtmouth_Stag",
 }
 
+MISSPELLED_ROOMS = {"Ruins2_15": "Fungus2_15"}  # in the pathfinder's list of levers
+
 STAG = "Can_Stag"
 STAG_NEST = "Cliffs_03[door_stagExit]"
 
@@ -87,7 +89,7 @@ def read_logic():
             if "PlayerData" in kind:
                 player_data[name] = waypoint["PlayerDataBool"]
             elif "SceneData" in kind:
-                scene_data[name] = [waypoint["Scene"], waypoint["Id"]]
+                scene_data[name] = [MISSPELLED_ROOMS.get(waypoint["Scene"], waypoint["Scene"]), waypoint["Id"]]
         for group in ("StateWaypoints", "Transitions"):
             for name, text in (change.get(group) or {}).items():
                 places.setdefault(name, text)

@@ -9,9 +9,19 @@ def field(name, value=1):
     return ["pd", name, value]
 
 
+# Some rooms were cut in two while the game was made. A few objects are still saved under the name of the other half.
+SAVED_UNDER = {
+    ("Deepnest_26b", "Shiny Item"): "Deepnest_26",
+    ("Ruins1_05c", "Ruins Lever 2"): "Ruins1_05",
+    ("Ruins1_05c", "Shiny Item"): "Ruins1_05",
+    ("Ruins1_31b", "Battle Scene v2"): "Ruins1_31",
+    ("Ruins1_31b", "Ruins Lever"): "Ruins1_31",
+}
+
+
 def scene_flag(scene, name):
     """An object in a room is used up."""
-    return ["sd", scene, name]
+    return ["sd", SAVED_UNDER.get((scene, name), scene), name]
 
 
 def all_of(conditions):
@@ -19,7 +29,8 @@ def all_of(conditions):
 
 
 def any_of(conditions):
-    return ["any", conditions]
+    different = [x for number, x in enumerate(conditions) if x not in conditions[:number]]
+    return ["any", different] if len(different) > 1 else different[0]
 
 
 def from_tracker(item):
@@ -83,6 +94,19 @@ def split_price(condition):
     parts = [split_price(part) for part in condition[1]]
     rest = [part for _, part in parts if part]
     return max(price for price, _ in parts), all_of(rest) if len(rest) > 1 else rest[0] if rest else None
+
+
+def objects_in(condition):
+    """The (room, object) of everything in a room that a condition looks at."""
+    if not condition:
+        return
+    if condition[0] in ("any", "all"):
+        for part in condition[1]:
+            yield from objects_in(part)
+    elif condition[0] == "loc":
+        yield from objects_in(condition[2])
+    elif condition[0] == "sd":
+        yield condition[1], condition[2]
 
 
 def fields_in(condition):

@@ -11,6 +11,7 @@ from multiprocessing import Pool
 
 import numpy as np
 from common import SceneObjects, load_guide, save_guide, scene_of
+from conditions import any_of, field, scene_flag
 from game_files import BOX, EDGE, POLYGON, TERRAIN, Room, scene_numbers
 from openings import ABOVE, BELOW, CAN_OPEN, COMES_AND_GOES, middle, side_of
 from PIL import Image, ImageDraw
@@ -22,10 +23,19 @@ PIXELS = 4  # per unit of the room
 SWITCHES = {
     "Crossroads_03": {"Toll Gate Switch": ["Toll Gate 1", "Toll Gate"]},
     "Deepnest_26": {"Ruins Lever": ["Ruins Gate Iron"]},
+    "Crossroads_06": {"Gate Switch": ["Raising Pillar"]},
     "Deepnest_26b": {"Ruins Lever Remade": ["Toll Gate"]},
     "Fungus1_22": {"Gate Switch": ["Metal Gate"]},
+    "Fungus2_01": {"Ruins Lever": ["Ruins Gate Iron"]},
     "Fungus2_04": {"Mantis Lever": ["Mantis Gate"], "Mantis Lever (1)": ["Mantis Gate (1)"]},
     "Fungus2_14": {"Mantis Lever": ["Mantis Gate"], "Mantis Lever (1)": ["Mantis Gate F"]},
+    "Fungus2_15": {
+        "Mantis Lever": ["Mantis Gate"],
+        "Mantis Lever (1)": ["Mantis Gate (1)"],
+        "Mantis Lever (2)": ["Mantis Gate (2)"],
+        "Mantis Lever (3)": ["Mantis Gate (3)"],
+        "Mantis Lever (4)": ["Mantis Gate (4)"],
+    },
     "Fungus2_18": {"Mantis Lever": ["Mantis Gate"]},
     "Fungus3_04": {"Ruins Lever": ["Garden Slide Floor"]},
     "Fungus3_05": {"Gate Switch": ["Metal Gate v2"]},
@@ -33,6 +43,7 @@ SWITCHES = {
     "Fungus3_44": {"Ruins Lever": ["Metal Gate v2"]},
     "Mines_03": {"Mines Lever": ["Ruins Gate Iron"]},
     "Mines_04": {"Mines Lever": ["Ruins Gate Iron"]},
+    "Mines_19": {"Mines Lever New": ["Metal Gate v2"]},
     "Mines_20": {
         "Mines Lever": ["Ruins Gate Iron"],
         "Mines Lever (1)": ["Metal Gate v2"],
@@ -53,14 +64,31 @@ SWITCHES = {
     "Ruins1_25": {"Ruins Lever": ["Ruins Gate"]},
     "Ruins1_27": {"Ruins Lever": ["Ruins Gate"]},
     "Ruins1_30": {"Ruins Lever": ["Ruins Gate"]},
+    "Ruins1_31b": {"Ruins Lever": ["Ruins Gate"]},
     "Ruins1_32": {"Ruins Lever (1)": ["Ruins Gate 2"], "Ruins Lever": ["Ruins Gate"]},
     "Ruins2_01": {"Ruins Lever (1)": ["Ruins Gate 2"], "Ruins Lever": ["Ruins Gate 1"]},
     "Ruins2_11_b": {"Ruins Lever": ["Ruins Gate", "Ruins Gate (1)"]},
     "Waterways_09": {"Ruins Lever": ["Waterways Gate"]},
     "White_Palace_03_hub": {"WP Lever": ["WP Switch Gate"]},
-    "White_Palace_15": {"WP Lever": ["WP Switch Gate", "WP Switch Gate (1)"]},
     "White_Palace_12": {"WP Lever": ["WP Switch Gate", "WP Switch Gate (1)"]},
+    "White_Palace_15": {"WP Lever": ["WP Switch Gate", "WP Switch Gate (1)"]},
+    "White_Palace_17": {"WP Lever": ["WP Switch Gate"]},
 }
+
+# Switches that need no words from the guide: what they open is a step of its own, a way it asks the save for, or out
+# of reach.
+OTHER_SWITCHES = {
+    "Abyss_Lighthouse_room": ["Ruins Lever"],
+    "Mines_19": ["Mines Lever"],
+    "Mines_37": ["Mines Lever (4)"],
+    "RestingGrounds_09": ["Ruins Lever"],
+    "Ruins_House_03": ["Ruins Lever"],
+    "Town": ["Mines Lever"],
+    "White_Palace_02": ["White Palace Orb Lever"],
+    "White_Palace_14": ["White Palace Orb Lever"],
+    "White_Palace_15": ["White Palace Orb Lever"],
+}
+SWITCH_NAME = re.compile(r"(Mantis|Mines|Ruins|WP|White Palace Orb) Lever\b|Gate Switch")
 
 # The game remembers most switches and walls by room and object. These it remembers by a field of the save instead...
 SWITCH_FIELDS = {
@@ -70,8 +98,9 @@ SWITCH_FIELDS = {
     ("Ruins1_05c", "Ruins Lever 3"): "ruins1_5_tripleDoor",
     ("Waterways_09", "Ruins Lever"): "waterwaysGate",
 }
-# ... and these by both.
-WALL_FIELDS = {
+# ... and these by both, or a field of the save opens them as well.
+ALSO_OPEN_BY = {
+    "Crossroads_06": "crossroadsInfected",
     "Crossroads_09": "crossroadsMawlekWall",
     "Deepnest_East_02": "outskirtsWall",
     "Fungus3_47": "oneWayArchive",
@@ -120,7 +149,7 @@ TRAP = dict(
 )
 
 # Entrances behind something that has to be open already for the player to come from there
-COMES_FROM_BEHIND = {"RestingGrounds_06[top1]"}
+COMES_FROM_BEHIND = {"Crossroads_06[left1]", "RestingGrounds_06[top1]", "Ruins1_31b[right1]"}
 
 # What has to be opened is a pair of its kind and its name.
 SWITCH, WALL = "s", "w"
@@ -262,14 +291,14 @@ class ShutRoom:
         kind, name = key
         x, y = self.centres[key]
         if kind == SWITCH:
-            field = SWITCH_FIELDS.get((self.name, name))
             text = SPECIAL_TEXTS.get((self.name, name), SWITCH_TEXT)
-            done = ["pd", field, 1] if field else ["sd", self.name, name]
         else:
             text = SPECIAL_TEXTS.get((self.name, name)) or self._wall_text(key)
-            done = ["sd", self.name, name]
-            if self.name in WALL_FIELDS and name in ("One Way Wall", "Break Floor 1"):
-                done = ["any", [done, ["pd", WALL_FIELDS[self.name], 1]]]
+        done = scene_flag(self.name, name)
+        if (self.name, name) in SWITCH_FIELDS:
+            done = field(SWITCH_FIELDS[self.name, name])
+        elif self.name in ALSO_OPEN_BY and name in ("One Way Wall", "Break Floor 1", "Gate Switch"):
+            done = any_of([done, field(ALSO_OPEN_BY[self.name])])
         return dict(text=text, pos=[round(x, 1), round(y, 1)], done=done)
 
     def _wall_text(self, key):
@@ -376,7 +405,7 @@ def everything_from(entrance, places):
 def tolls_of(scene, places, objects):
     """The entry for a room of TOLLS. The two gates are between the entrances of one machine and all others."""
     machines = TOLLS[scene]
-    paid = ["any", [["sd", scene, machine] for machine in machines]]
+    paid = any_of([scene_flag(scene, machine) for machine in machines])
     items, ways = [], {}
     for number, (machine, entrances) in enumerate(machines.items()):
         items.append(dict(text=TOLL_TEXT, pos=objects.position(scene, machine), done=paid))
@@ -386,8 +415,17 @@ def tolls_of(scene, places, objects):
     return dict(items=items, ways=ways)
 
 
+def check_switches(objects):
+    """A switch that nobody told the guide about would leave the player in front of a shut gate."""
+    for scene, things in objects.rooms.items():
+        switches = {path.rsplit("/", 1)[-1] for path, *_ in things if SWITCH_NAME.search(path.rsplit("/", 1)[-1])}
+        known = [*SWITCHES.get(scene, ()), *TOLLS.get(scene, ()), *OTHER_SWITCHES.get(scene, ())]
+        assert switches <= {*known}, f"{scene} has a switch the guide does not know: {switches - {*known}}"
+
+
 def main():
-    guide = load_guide()
+    guide, objects = load_guide(), SceneObjects()
+    check_switches(objects)
     locks, node_of = Locks(guide), first_nodes(guide)
     rooms_with_places = places_by_room(guide)
     jobs = [
@@ -399,7 +437,7 @@ def main():
         rooms = [x for x in pool.map(read, jobs, chunksize=2) if x]
     found = {scene: obstacles_of(scene, ways, described, locks, node_of) for scene, ways, described in rooms}
     guide["blocks"] = {scene: x for scene, x in found.items() if x}
-    by_hand = {scene: tolls_of(scene, rooms_with_places[scene], SceneObjects()) for scene in TOLLS}
+    by_hand = {scene: tolls_of(scene, rooms_with_places[scene], objects) for scene in TOLLS}
     by_hand[TRAP_ROOM] = dict(items=[TRAP], ways=everything_from(TRAP_ENTRANCE, rooms_with_places[TRAP_ROOM]))
     for scene, entry in by_hand.items():
         assert scene not in guide["blocks"], scene
