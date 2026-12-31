@@ -43,11 +43,32 @@ namespace HollowGuide.Sim
             "Waterways_05[bot2]",
         };
 
+        /// <summary>
+        /// Exits near a bench whose gate is open whenever the guide leads there: it shuts only for a fight, it opens with
+        /// something the way needs anyway, or it has to be paid to get to the bench.
+        /// </summary>
+        static readonly HashSet<string> OpenInTime = new HashSet<string>
+        {
+            "Fungus1_31[bot1]",
+            "Fungus1_31[right1]",
+            "Fungus1_31[top1]",
+            "Fungus2_31[left1]",
+            "Fungus3_40[top1]",
+            "Mines_18[left1]",
+            "Mines_18[right1]",
+            "Mines_18[top1]",
+            "White_Palace_01[top1]",
+            "White_Palace_03_hub[left2]",
+            "White_Palace_03_hub[right1]",
+            "White_Palace_03_hub[top1]",
+        };
+
         public static void Run()
         {
             EveryRoom();
             FromTheRightSide(Moves.All);
             FromTheRightSide(new Moves { Climb = true, Swim = true });
+            FromEveryBench();
             JonisCave();
             KingsPass();
             Gates();
@@ -186,6 +207,39 @@ namespace HollowGuide.Sim
             );
             foreach (string way in wrong)
                 Check.Note("wrong side: " + way);
+        }
+
+        /// <summary>
+        /// Whoever wakes up at a bench came in by no entrance. With everything in the room still shut, the guide may only
+        /// pick exits that can be walked to, or has to say what to open.
+        /// </summary>
+        static void FromEveryBench()
+        {
+            var guide = Program.LoadGuide();
+            var wrong = new SortedSet<string>();
+            var benches = guide.Steps.Where(x => x.IsBench && guide.MappedRooms.Contains(x.Scene)).ToList();
+            foreach (var bench in benches)
+            {
+                var save = new FakeSave();
+                save.Set(2, Abilities);
+                save.Set(2, "quakeLevel");
+                save.RestAt(bench.Scene);
+                var map = guide.MapOf(bench.Scene);
+                var reach = guide.Search(save, new Place(bench.Scene, null, bench.Position), true);
+                foreach (var step in guide.Steps)
+                {
+                    var leg = guide.Route(step, reach, bench.Scene, save);
+                    if (leg?.ExitNode == null || leg.Fight != null || guide.NextObstacle(leg, save) != null)
+                        continue;
+                    if (OpenInTime.Contains(leg.ExitNode) || !guide.Positions.TryGetValue(leg.ExitNode, out var exit))
+                        continue;
+                    if (map.SetGoal(exit[0], exit[1], Moves.All) && map.IsShutOff(bench.Position[0], bench.Position[1]))
+                        wrong.Add($"{bench.Id} -> {leg.ExitNode}");
+                }
+            }
+            Check.That($"from {benches.Count} benches, no exit behind a gate that is still shut", wrong.Count == 0);
+            foreach (string way in wrong)
+                Check.Note("behind a gate: " + way);
         }
 
         /// <summary>

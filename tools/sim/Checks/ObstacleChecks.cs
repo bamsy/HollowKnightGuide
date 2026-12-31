@@ -19,6 +19,7 @@ namespace HollowGuide.Sim
             HiveWall();
             TollGates();
             OtherWaysIn();
+            WhitePalace();
             OneWayBarriers();
             CrystalPeakLift();
         }
@@ -239,6 +240,59 @@ namespace HollowGuide.Sim
                 "Beast's Den: sit on the bench that is a trap",
                 IsAt(trap, 47) && next("Rancid_Egg-Beast's_Den", "Deepnest_Spider_Town[left1]") == null
             );
+        }
+
+        /// <summary>
+        /// The orbs on both sides of the atrium. Each side shuts for good once its orb is lit, and one of the exits is
+        /// behind a gate with its lever on the far side.
+        /// </summary>
+        static void WhitePalace()
+        {
+            const string Atrium = "White_Palace_03_hub";
+            var now = LateGame();
+            now.Save.Set(3, "dreamNailUpgraded", "hasDreamNail");
+            now.Save.Set(1, "whitePalaceOrb_1");
+            now.Save.RestAt(Atrium);
+            var bench = new Place(Atrium, null, new[] { 53.2f, 46.5f });
+            Func<string, Place, string> exit = (id, from) =>
+            {
+                var leg = now.Route(id, from);
+                return leg == null ? "no way" : leg.ExitNode ?? "here";
+            };
+            Check.Same("left orb from the atrium bench: not by the gate", exit("orb2", bench), Atrium + "[left2]");
+            Check.Same("right orb from there", exit("orb3", bench), Atrium + "[right1]");
+            Check.Same(
+                "  first the long way round",
+                exit("orb3", At("White_Palace_15[left1]")),
+                "White_Palace_15[right2]"
+            );
+            var lever = now.Guide.NextObstacle(now.Route("orb3", "White_Palace_15[right1]"), now.Save);
+            Check.That("  to the lever above it", IsAt(lever, 28.8));
+
+            var left = now.Guide.IsDone(now.Step("orb2"), now.Save, Situation.None);
+            now.Save["whitePalaceOrb_3"] = 1;
+            Check.That(
+                "the lever on the left lights the left orb, and that side shuts",
+                !left
+                    && now.Guide.IsDone(now.Step("orb2"), now.Save, Situation.None)
+                    && !now.Guide.IsDone(now.Step("orb3"), now.Save, Situation.None)
+                    && !now.Guide.ConnectedInRoom(Atrium, Atrium + "[left2]", now.Save)
+                    && exit("orb3", bench) == Atrium + "[right1]"
+            );
+            now.Save["whitePalace05_lever"] = 1;
+            Check.Same("the right orb once its lever is hit", exit("orb3", At("White_Palace_15[left1]")), "here");
+            now.Save["whitePalaceOrb_2"] = 1;
+            Check.Same("both orbs: up", exit("king_fragment", bench), Atrium + "[top1]");
+            string wayOut = exit("nailsmith", bench);
+            Check.That(
+                "the way out is a warp the arrow can point at: " + wayOut,
+                now.Guide.TravelSpots.TryGetValue(wayOut, out var spots) && spots.ContainsKey(Atrium)
+            );
+        }
+
+        static Place At(string entrance)
+        {
+            return Place.AtNode(entrance);
         }
 
         static void OneWayBarriers()

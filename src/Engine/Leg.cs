@@ -91,11 +91,29 @@ namespace HollowGuide
         public readonly string Gate;
         public readonly float[] Position;
 
+        /// <summary>How they got here is no help, so any spot in the room could be within reach.</summary>
+        public readonly bool Anywhere;
+
         public Place(string scene, string gate, float[] position = null)
+            : this(scene, gate, position, false) { }
+
+        Place(string scene, string gate, float[] position, bool anywhere)
         {
             Scene = scene;
             Gate = gate;
             Position = position;
+            Anywhere = anywhere;
+        }
+
+        /// <summary>The node of the entrance. There is no such node when the entrance is not known.</summary>
+        public string GateNode
+        {
+            get { return Scene + "[" + Gate + "]"; }
+        }
+
+        public static Place AnywhereIn(string scene, float[] position)
+        {
+            return new Place(scene, null, position, true);
         }
 
         public static Place AtNode(string node, float[] position = null)

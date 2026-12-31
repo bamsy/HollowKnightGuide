@@ -26,11 +26,17 @@ from special_cases import (
     OPTIONAL_KINDS,
     OPTIONAL_STEPS,
     OTHER_MAPS,
+    SHUT_BY_PROGRESS,
 )
 from world import World, item_of
 
 # Items that make fights easier, so they are worth a longer detour
 GEAR = re.compile(r"^(Mask_Shard|Vessel_Fragment|Charm_Notch|Pale_Ore)")
+
+
+def progress_gate(target):
+    """What the gate of a way in SHUT_BY_PROGRESS is called."""
+    return f"RMC-Progress_Gate_{target}"
 
 
 class GuideWriter:
@@ -200,6 +206,7 @@ class GuideWriter:
         graph = self.world.graph
         barriers = {name: field(x) for name, x in graph["pd"].items()}
         barriers.update({name: scene_flag(*x) for name, x in graph["sd"].items()})
+        barriers.update({progress_gate(target): ["off", x] for (_, target), x in SHUT_BY_PROGRESS.items()})
         barriers["RMC-Opened_Godhome_Roof"] = ["door", 5, "unlocked"]
         barriers["RMC-Opened_Blue_Room_Door"] = field("blueRoomDoorUnlocked")
         barriers["RMC-Switch_Outside_Ancestral_Mound"] = any_of([field("shamanPillar"), field("crossroadsInfected")])
@@ -251,6 +258,15 @@ class GuideWriter:
         assert sum(len(pair) == 3 for pair in pairs) == 2 * len(CLOSED_BY_INFECTION)
         return pairs
 
+    def edges(self):
+        """The ways inside the rooms; those that shut behind the player ask for a gate that is still open."""
+        edges = [
+            [*way, [*needs, "WP:" + progress_gate(way[1])] if tuple(way) in SHUT_BY_PROGRESS else needs]
+            for *way, needs in self.world.graph["edges"]
+        ]
+        assert SHUT_BY_PROGRESS.keys() <= {tuple(way) for *way, _ in edges}
+        return edges
+
     def travel_spots(self):
         """Where the stag bells, lifts and trams are in each room."""
         spots = {}
@@ -259,6 +275,10 @@ class GuideWriter:
                 found = self.world.objects.ending_with(scene, path_end)
                 if found:
                     spots.setdefault(name, {})[scene] = found[0]
+        # Some warps have a second name, for the room they are in.
+        for source, target, flags in self.world.graph["edges"]:
+            if source.startswith("Warp-") and target in spots and not flags:
+                spots.setdefault(source, spots[target])
         return spots
 
     def geo_rocks(self):
@@ -289,7 +309,7 @@ class GuideWriter:
             how=EXIT_TEXTS,
             steps=self.steps,
             nodes=graph["nodes"],
-            edges=graph["edges"],
+            edges=self.edges(),
             cross=self.crossings(),
             pos=graph["pos"],
             wps=self.world.waypoints,

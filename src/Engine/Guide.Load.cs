@@ -21,6 +21,8 @@ namespace HollowGuide
             LoadRooms(data);
             foreach (JObject step in data["steps"])
                 Steps.Add(ReadStep(step));
+            foreach (var bench in Steps.Where(x => x.IsBench && _nodeIndex.ContainsKey(x.Id)))
+                _benchIn[bench.Scene] = _nodeIndex[bench.Id];
             foreach (JObject farm in data["farms"])
                 _farms.Add(ReadFarm(farm));
             _lemm = Steps.FirstOrDefault(x => x.Id == "lemm1");

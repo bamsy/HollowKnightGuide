@@ -44,6 +44,11 @@ def way(nodes, flags=()):
     return [list(nodes), list(flags)]
 
 
+# Ways that the randomizer leaves out: once the lever above the right orb is hit, it is just inside the room.
+MORE_WAYS_TO_WAYPOINTS = {
+    "Palace_Right_Lantern_Lit": way(["White_Palace_15[left1]"], ["WP:RMC-Lever_Palace_Right"]),
+}
+
 # Locations whose ways are different from what the randomizer says.
 CORRECTED_LOCATIONS = {
     # The Last Stag only knows the way to the Stag Nest once the other nine stations are open (Dirtmouth does not
@@ -246,6 +251,8 @@ def main():
     waypoints = {
         name: shut_from_outside(split(logic.ways(logic.places[name])), same_as, name) for name in logic.waypoints
     }
+    for name, more in MORE_WAYS_TO_WAYPOINTS.items():
+        waypoints[name].append(more)
     locations = {
         name: shut_from_outside(split(logic.ways(tree)), same_as)
         for name, tree in logic.locations.items()

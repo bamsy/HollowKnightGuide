@@ -75,6 +75,9 @@ namespace HollowGuide
         // ---------- the map: entrances ("Town[left1]") and named spots, and the ways between them ----------
         public string[] Nodes { get; private set; }
         string[] _sceneOfNode;
+
+        /// <summary>Room -> the node of its bench.</summary>
+        readonly Dictionary<string, int> _benchIn = new Dictionary<string, int>();
         readonly Dictionary<string, int> _nodeIndex = new Dictionary<string, int>();
         readonly List<Edge> _edges = new List<Edge>();
         List<int>[] _edgesFrom;

@@ -873,22 +873,25 @@ step(
     "pd:whitePalaceOrb_1",
     "Enter by using the Awoken Dream Nail on the body in Palace Grounds.",
     gives=["WP:Palace_Entrance_Lantern_Lit"],
+    target=("White_Palace_02", "White Palace Orb Lever"),
 )
 step(
     "orb2",
     "White Palace: light the left orb",
     "wp:Palace_Left_Lantern_Lit",
-    "pd:whitePalaceOrb_2",
+    "pd:whitePalaceOrb_3",
     "",
     gives=["WP:Palace_Left_Lantern_Lit"],
+    target=("White_Palace_14", "White Palace Orb Lever"),
 )
 step(
     "orb3",
     "White Palace: light the right orb",
     "wp:Palace_Right_Lantern_Lit",
-    "pd:whitePalaceOrb_3",
+    "pd:whitePalaceOrb_2",
     "Both orbs open the way up from the atrium.",
     gives=["WP:Palace_Right_Lantern_Lit"],
+    target=("White_Palace_15", "White Palace Orb Lever"),
 )
 step(
     "path_of_pain",

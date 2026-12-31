@@ -55,8 +55,8 @@ DONE_FIELDS = {
     "Opened_Gardens_Stag_Exit": "openedGardensStagStation",
     "Opened_Black_Egg_Temple": "openedBlackEggDoor",
     "Palace_Entrance_Lantern_Lit": "whitePalaceOrb_1",
-    "Palace_Left_Lantern_Lit": "whitePalaceOrb_2",
-    "Palace_Right_Lantern_Lit": "whitePalaceOrb_3",
+    "Palace_Left_Lantern_Lit": "whitePalaceOrb_3",  # the game counts them the other way round
+    "Palace_Right_Lantern_Lit": "whitePalaceOrb_2",
     "Broke_Sanctum_Glass_Floor": "brokenMageWindow",
     "Can_Visit_Lemm": "metRelicDealerShop",
 }
@@ -151,6 +151,14 @@ CLOSED_BY_INFECTION = [
     {"Crossroads_06[right1]", "Crossroads_10[left1]"},
     {"Crossroads_03[bot1]", "Crossroads_19[top1]"},
 ]
+
+# Gates that shut behind the player for good: the way, and the field of the save that shuts it
+SHUT_BY_PROGRESS = {
+    ("White_Palace_03_hub", "White_Palace_03_hub[left1]"): "whitePalaceOrb_3",
+    ("White_Palace_03_hub", "White_Palace_03_hub[left2]"): "whitePalaceOrb_3",
+    ("White_Palace_03_hub", "White_Palace_03_hub[right1]"): "whitePalaceOrb_2",
+    ("White_Palace_03_hub", "White_Palace_03_hub[bot1]"): "whitePalaceMidWarp",
+}
 
 # What the game does not count for 112%, going by PlayerData.CountGameCompletion, and what nothing else on the
 # route needs. The endings do not count either, but they are the story, so they are not called optional.

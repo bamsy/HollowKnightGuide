@@ -24,7 +24,7 @@ namespace HollowGuide
             /// <summary>Barriers that are still shut, but can be opened from somewhere within reach.</summary>
             public HashSet<string> Openable = new HashSet<string>();
 
-            /// <summary>The player came in by a known entrance.</summary>
+            /// <summary>The player came in by a known entrance. If not, they woke up here or were dropped here.</summary>
             public bool FromGate;
 
             /// <summary>The same search with one of the openable barriers kept shut.</summary>
@@ -102,26 +102,18 @@ namespace HollowGuide
                 if (reach.Open.Contains(pair.Key))
                     reach.Open.Add(pair.Value);
 
-            int entrance;
-            reach.FromGate = _nodeIndex.TryGetValue(from.Scene + "[" + from.Gate + "]", out entrance);
-            var start = new Dictionary<int, float>();
-            if (reach.FromGate)
-                start[entrance] = 0f;
-            else
-                for (int i = 0; i < Nodes.Length; i++)
-                    if (_sceneOfNode[i] == from.Scene)
-                        start[i] = WalkSeconds(from.Position, PositionOf(i));
+            reach.FromGate = !from.Anywhere && _nodeIndex.ContainsKey(from.GateNode);
+            var start = StartsAt(save, from);
 
             // Reaching one place can open the way to another, so repeat until nothing new opens.
             do Spread(start, reach);
             while (OpenMore(reach, lenient, keepShut));
 
-            // The entrance turned out to be a dead end (fell past a one-way drop, warped, ...): use every spot in the
-            // room.
-            if (reach.FromGate && reach.Count() < 6 && from.Position != null)
+            // The start turned out to be a dead end (fell past a one-way drop, warped, ...): use every spot in the room.
+            if (!from.Anywhere && reach.Count() < 6 && from.Position != null)
                 return Search(
                     save,
-                    new Place(from.Scene, null, from.Position),
+                    Place.AnywhereIn(from.Scene, from.Position),
                     lenient,
                     assumeOpen,
                     keepKeys,
@@ -138,6 +130,23 @@ namespace HollowGuide
                 return kept[barrier] = Search(save, from, lenient, assumeOpen, keepKeys, shut);
             };
             return reach;
+        }
+
+        /// <summary>
+        /// The nodes to start from and the seconds to get there: the entrance used, else the bench the player woke up
+        /// at. Failing both, every node in the room, though some of them may be behind a gate.
+        /// </summary>
+        Dictionary<int, float> StartsAt(ISave save, Place from)
+        {
+            int node;
+            if (!from.Anywhere && _nodeIndex.TryGetValue(from.GateNode, out node))
+                return new Dictionary<int, float> { { node, 0f } };
+            if (!from.Anywhere && _benchIn.TryGetValue(from.Scene ?? "", out node) && save.RestedAt(from.Scene))
+                return new Dictionary<int, float> { { node, 0f } };
+            return Enumerable
+                .Range(0, Nodes.Length)
+                .Where(i => _sceneOfNode[i] == from.Scene)
+                .ToDictionary(i => i, i => WalkSeconds(from.Position, PositionOf(i)));
         }
 
         HashSet<string> OpenInSave(ISave save)

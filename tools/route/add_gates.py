@@ -58,6 +58,7 @@ SWITCHES = {
     "Ruins2_11_b": {"Ruins Lever": ["Ruins Gate", "Ruins Gate (1)"]},
     "Waterways_09": {"Ruins Lever": ["Waterways Gate"]},
     "White_Palace_03_hub": {"WP Lever": ["WP Switch Gate"]},
+    "White_Palace_15": {"WP Lever": ["WP Switch Gate", "WP Switch Gate (1)"]},
     "White_Palace_12": {"WP Lever": ["WP Switch Gate", "WP Switch Gate (1)"]},
 }
 

@@ -37,6 +37,10 @@ A need is one of these:
 
 These needs come from the randomizer's logic, without any glitches or skips.
 
+A search starts at the entrance the player came in by. Whoever loads the game or dies comes in by none, so then it starts at the bench of the room. Only if there is no bench either, all exits of the room count as within reach.
+
+Some gates shut for good behind the player, such as those in the White Palace once an orb is lit. `SHUT_BY_PROGRESS` in `special_cases.py` lists them.
+
 ## The rules
 
 `Guide.Next` picks one step. In this order:
